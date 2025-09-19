@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Smart Health Surveillance</title>
+	<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body>
+	<nav class="navbar navbar-expand-lg navbar-dark bg-success">
+		<div class="container-fluid">
+			<a class="navbar-brand" href="#">Health Surveillance</a>
+		</div>
+	</nav>
+
+	<main class="container my-4">
+		<div class="d-flex justify-content-between align-items-center mb-3">
+			<h1 class="h4 mb-0">District Alerts</h1>
+			<button class="btn btn-outline-success btn-sm" id="refreshBtn">Refresh</button>
+		</div>
+
+		<div class="row g-3 mb-4">
+			<div class="col-md-3">
+				<input class="form-control" id="district" placeholder="District (optional)" />
+			</div>
+			<div class="col-md-3">
+				<input class="form-control" id="state" placeholder="State (optional)" />
+			</div>
+		</div>
+
+		<div id="alerts"></div>
+
+		<hr class="my-4" />
+		<h2 class="h5">Quick Report (Community)</h2>
+		<form id="reportForm" class="row g-2">
+			<div class="col-md-3"><input class="form-control" id="village" placeholder="Village" /></div>
+			<div class="col-md-3"><input class="form-control" id="districtInput" placeholder="District" /></div>
+			<div class="col-md-3"><input class="form-control" id="stateInput" placeholder="State" /></div>
+			<div class="col-md-3"><input class="form-control" id="observed_at" type="datetime-local" /></div>
+			<div class="col-12"><input class="form-control" id="symptoms" placeholder='Symptoms (e.g., ["diarrhea","vomiting"])' /></div>
+			<div class="col-md-3"><input class="form-control" id="turbidity" type="number" step="0.1" placeholder="Turbidity (NTU)" /></div>
+			<div class="col-md-3"><input class="form-control" id="ph" type="number" step="0.1" placeholder="pH" /></div>
+			<div class="col-12 d-flex gap-2">
+				<button class="btn btn-primary" type="submit">Submit</button>
+				<small class="text-muted">Anonymous demo submission</small>
+			</div>
+		</form>
+	</main>
+
+	<script>
+	async function fetchAlerts() {
+		const q = new URLSearchParams();
+		const d = document.getElementById('district').value.trim();
+		const s = document.getElementById('state').value.trim();
+		if (d) q.set('district', d);
+		if (s) q.set('state', s);
+		const res = await fetch('../api/predict.php' + (q.toString() ? `?${q}` : ''));
+		const data = await res.json();
+		const wrap = document.getElementById('alerts');
+		wrap.innerHTML = '';
+		if (!data.ok) { wrap.textContent = data.error || 'Failed'; return; }
+		for (const a of data.alerts) {
+			const div = document.createElement('div');
+			const color = a.severity === 'outbreak' ? 'danger' : a.severity === 'warning' ? 'warning' : a.severity === 'watch' ? 'info' : 'secondary';
+			div.className = 'card border-' + color + ' mb-2';
+			div.innerHTML = `<div class="card-body">
+				<div class="d-flex justify-content-between">
+					<div>
+						<div class="fw-bold">${a.district || ''} ${a.state ? '('+a.state+')' : ''}</div>
+						<div class="small text-muted">Severity: ${a.severity} | Score: ${a.score}</div>
+					</div>
+					<div class="text-end small">
+						<div>Diarrhea: ${a.metrics.diarrhea}</div>
+						<div>Vomiting: ${a.metrics.vomiting}</div>
+						<div>Fever: ${a.metrics.fever}</div>
+						<div>Turbidity: ${a.metrics.turbidity?.toFixed?.(1) ?? 'N/A'}</div>
+						<div>pH: ${a.metrics.ph?.toFixed?.(1) ?? 'N/A'}</div>
+					</div>
+				</div>
+			</div>`;
+			wrap.appendChild(div);
+		}
+	}
+
+	document.getElementById('refreshBtn').addEventListener('click', fetchAlerts);
+
+	document.getElementById('reportForm').addEventListener('submit', async (e) => {
+		e.preventDefault();
+		const payload = {
+			reported_by: 0,
+			channel: 'web',
+			village: document.getElementById('village').value.trim(),
+			district: document.getElementById('districtInput').value.trim(),
+			state: document.getElementById('stateInput').value.trim(),
+			observed_at: document.getElementById('observed_at').value,
+			symptoms: JSON.parse(document.getElementById('symptoms').value || '[]'),
+			water_quality: {
+				turbidity: Number(document.getElementById('turbidity').value || 0),
+				ph: Number(document.getElementById('ph').value || 7)
+			}
+		};
+		const res = await fetch('../api/ingest.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+		const data = await res.json();
+		if (!data.ok) { alert(data.error || 'Failed'); return; }
+		alert('Submitted');
+		fetchAlerts();
+	});
+
+	fetchAlerts();
+	</script>
+</body>
+</html> 
